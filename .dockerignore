@@ -1,0 +1,10 @@
+.git
+*.bat
+*.ps1
+*.docx
+*.url
+DCSI_creation_base.sql
+DCSI_creation_base_pgsql.sql
+LIENS_ACCES.txt
+SUIVI_DEVELOPPEMENT.md
+guide_installation.md

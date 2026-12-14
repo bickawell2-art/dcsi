@@ -1,0 +1,34 @@
+======================================================
+APPLICATION DCSI - LIENS D'ACCÈS RAPIDE
+======================================================
+
+1. ACCÈS DIRECT À L'APPLICATION :
+   http://localhost/dcsi/
+   ou
+   http://localhost/dcsi/login.php
+
+2. PORTAIL USAGER (Demande d'intervention par l'usager) :
+   http://localhost/dcsi/demande.php
+
+3. INITIALISATION / RÉINSTALLATION DE LA BASE DE DONNÉES :
+   http://localhost/dcsi/setup.php
+
+------------------------------------------------------
+IDENTIFIANTS DE TEST :
+------------------------------------------------------
+- Administrateur :
+  Identifiant : admin
+  Mot de passe : admin123
+
+- Agent 1 :
+  Identifiant : agent1
+  Mot de passe : agent123
+
+- Agent 2 :
+  Identifiant : agent2
+  Mot de passe : agent123
+
+------------------------------------------------------
+NOTE :
+Pensez à bien démarrer Apache et MySQL dans XAMPP.
+======================================================
