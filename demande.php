@@ -46,7 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action_demande'])) {
         // Génération numéro unique : DEM-AAAA-XXXXX
         $annee = date('Y');
         $stmtMax = $pdo->prepare(
-            "SELECT MAX(CAST(SUBSTRING_INDEX(numero, '-', -1) AS UNSIGNED)) AS max_num
+            "SELECT MAX(CAST(SPLIT_PART(numero, '-', 3) AS INTEGER)) AS max_num
              FROM demandes_intervention WHERE numero LIKE :prefix"
         );
         $stmtMax->execute([':prefix' => "DEM-$annee-%"]);

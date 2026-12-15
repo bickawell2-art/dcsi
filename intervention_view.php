@@ -1,78 +1,46 @@
 <?php
 /**
- * Visualisation d'une fiche d'intervention (agent).
- * L'agent ne peut voir que ses propres fiches.
+ * Visualisation d'une fiche d'intervention (côté administrateur).
+ * L'administrateur peut voir toutes les fiches.
  */
 require_once __DIR__ . '/../includes/init.php';
-require_role('agent');
+require_role('admin');
 
 $pdo = getDB();
 $id = (int)($_GET['id'] ?? 0);
 
 if ($id < 1) {
     flash('danger', 'Fiche introuvable.');
-    header('Location: /dcsi/agent/index.php');
+    header('Location: /dcsi/admin/interventions.php');
     exit;
 }
 
-// Récupérer la fiche (créée par l'agent connecté ou qui lui est affectée)
 $stmt = $pdo->prepare(
     'SELECT i.*,
             s.libelle AS site_libelle,
             t.libelle AS type_libelle,
             CONCAT(a.prenom, \' \', a.nom) AS agent_designe_nom,
-            CONCAT(c.prenom, \' \', c.nom) AS createur_nom
+            CONCAT(c.prenom, \' \', c.nom) AS createur_nom,
+            d.numero AS demande_numero, d.objet AS demande_objet
      FROM interventions i
      JOIN sites s ON s.id = i.site_id
      JOIN types_intervention t ON t.id = i.type_id
      JOIN utilisateurs a ON a.id = i.agent_designe_id
      JOIN utilisateurs c ON c.id = i.cree_par
-     WHERE i.id = :id AND (i.agent_designe_id = :uid1 OR i.cree_par = :uid2)'
+     LEFT JOIN demandes_intervention d ON d.id = i.demande_id
+     WHERE i.id = :id'
 );
-$stmt->execute([':id' => $id, ':uid1' => current_user_id(), ':uid2' => current_user_id()]);
+$stmt->execute([':id' => $id]);
 $fiche = $stmt->fetch();
 
 if (!$fiche) {
-    flash('danger', 'Fiche introuvable ou accès non autorisé.');
-    header('Location: /dcsi/agent/index.php');
+    flash('danger', 'Fiche introuvable.');
+    header('Location: /dcsi/admin/interventions.php');
     exit;
 }
 
-// Clôture rapide de l'intervention par l'agent
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action_terminer_intervention'])) {
-    csrf_verify();
-    if (empty($fiche['date_fin']) && empty($fiche['archivee'])) {
-        $stmtFin = $pdo->prepare(
-            'UPDATE interventions
-             SET date_fin = CURRENT_DATE,
-                 heure_fin = COALESCE(heure_fin, CURRENT_TIME)
-             WHERE id = :id AND (agent_designe_id = :uid1 OR cree_par = :uid2) AND archivee = 0'
-        );
-        $stmtFin->execute([':id' => $id, ':uid1' => current_user_id(), ':uid2' => current_user_id()]);
-
-        if (!empty($fiche['demande_id'])) {
-            $stmtUpDem = $pdo->prepare(
-                "UPDATE demandes_intervention
-                 SET statut = 'resolue',
-                     date_resolution = COALESCE(date_resolution, NOW()),
-                     commentaire_resolution = COALESCE(commentaire_resolution, :travaux)
-                 WHERE id = :did AND statut IN ('affectee', 'en_cours', 'en_attente')"
-            );
-            $stmtUpDem->execute([':travaux' => $fiche['travaux_executes'], ':did' => (int)$fiche['demande_id']]);
-        }
-
-        $agentNom = trim(($_SESSION['user_prenom'] ?? '') . ' ' . ($_SESSION['user_nom'] ?? '')) ?: 'Un agent';
-        notify_admins(
-            'nouvelle_fiche',
-            $id,
-            "L'intervention {$fiche['numero']} a été terminée par {$agentNom} (Bureau : {$fiche['bureau']})."
-        );
-        log_action('cloture_fiche_agent', 'interventions', $id);
-        flash('success', "L'intervention {$fiche['numero']} est marquée comme terminée et l'administrateur en a été informé.");
-    }
-    header('Location: /dcsi/agent/intervention_view.php?id=' . $id);
-    exit;
-}
+// Marquer comme lue la notification associée dès consultation par l'administrateur
+mark_notifications_read(current_user_id(), 'nouvelle_fiche', $id);
 
 // Intervenants
 $stmt = $pdo->prepare(
@@ -85,19 +53,13 @@ $stmt = $pdo->prepare(
 $stmt->execute([':iid' => $id]);
 $intervenants = $stmt->fetchAll(PDO::FETCH_COLUMN);
 
-// Calcul de la durée
+// Calcul durée
 $duree = '';
 if ($fiche['date_debut'] && $fiche['date_fin']) {
-    $debut_str = $fiche['date_debut'] . ' ' . ($fiche['heure_debut'] ?? '00:00:00');
-    $fin_str   = $fiche['date_fin']   . ' ' . ($fiche['heure_fin']   ?? '00:00:00');
-    $d = new DateTime($debut_str);
-    $f = new DateTime($fin_str);
+    $d = new DateTime($fiche['date_debut'] . ' ' . ($fiche['heure_debut'] ?? '00:00:00'));
+    $f = new DateTime($fiche['date_fin']   . ' ' . ($fiche['heure_fin']   ?? '00:00:00'));
     $diff = $d->diff($f);
-    if ($diff->days > 0) {
-        $duree = $diff->days . 'j ' . $diff->h . 'h ' . $diff->i . 'min';
-    } else {
-        $duree = $diff->h . 'h ' . $diff->i . 'min';
-    }
+    $duree = ($diff->days > 0 ? $diff->days . 'j ' : '') . $diff->h . 'h ' . $diff->i . 'min';
 }
 
 $pageTitle = 'DCSI – Fiche ' . $fiche['numero'];
@@ -107,26 +69,15 @@ require __DIR__ . '/../includes/header.php';
 <div class="action-bar">
     <h1 class="page-title" style="margin-bottom:0;">
         Fiche <?= h($fiche['numero']) ?>
-        <?php if ($fiche['date_fin']): ?>
+        <?php if ($fiche['archivee']): ?>
+            <span class="badge badge-archived" style="font-size:.7rem; vertical-align:middle;">Archivée</span>
+        <?php elseif ($fiche['date_fin']): ?>
             <span class="badge badge-done" style="font-size:.7rem; vertical-align:middle;">Terminée</span>
         <?php else: ?>
             <span class="badge badge-progress" style="font-size:.7rem; vertical-align:middle;">En cours</span>
         <?php endif; ?>
     </h1>
-    <div class="action-bar-group">
-        <?php if (empty($fiche['date_fin']) && empty($fiche['archivee'])): ?>
-            <form method="POST" action="" style="display:inline;">
-                <?= csrf_field() ?>
-                <input type="hidden" name="action_terminer_intervention" value="1">
-                <button type="submit" class="btn btn-success btn-sm"
-                        onclick="return confirm('Confirmer que cette intervention est terminée ?')">
-                    ✅ Marquer comme terminée
-                </button>
-            </form>
-        <?php endif; ?>
-        <a href="/dcsi/agent/intervention_edit.php?id=<?= $fiche['id'] ?>" class="btn btn-primary btn-sm">Modifier</a>
-        <a href="/dcsi/agent/interventions.php" class="btn btn-outline btn-sm">← Retour à la liste</a>
-    </div>
+    <a href="/dcsi/admin/interventions.php" class="btn btn-outline btn-sm">← Retour à la liste</a>
 </div>
 
 <div class="card">
@@ -135,6 +86,16 @@ require __DIR__ . '/../includes/header.php';
         <dl class="detail-grid">
             <dt>N° de fiche</dt>
             <dd><strong><?= h($fiche['numero']) ?></strong></dd>
+
+            <?php if ($fiche['demande_id']): ?>
+                <dt>Demande usager liée</dt>
+                <dd>
+                    <a href="/dcsi/admin/demande_view.php?id=<?= $fiche['demande_id'] ?>" style="font-weight:700;">
+                        🔗 <?= h($fiche['demande_numero']) ?>
+                    </a>
+                    <span style="color:var(--color-text-muted); font-size:.85rem;">(<?= h($fiche['demande_objet']) ?>)</span>
+                </dd>
+            <?php endif; ?>
 
             <dt>Date de la demande</dt>
             <dd><?= h($fiche['date_demande']) ?><?= $fiche['heure_demande'] ? ' à ' . h($fiche['heure_demande']) : '' ?></dd>

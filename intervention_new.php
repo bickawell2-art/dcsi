@@ -1,45 +1,17 @@
 <?php
 /**
- * Création et affectation d'une fiche d'intervention à un agent (Administrateur).
- * Permet de transformer une demande usager en intervention affectée à un agent,
- * ou de créer directement une intervention pour un agent.
+ * Création d'une nouvelle fiche d'intervention (agent).
+ * Sécurité : rôle vérifié, CSRF, requêtes préparées, journalisation.
  */
 require_once __DIR__ . '/../includes/init.php';
-require_role('admin');
+require_role('agent');
 
 $pdo = getDB();
 
-// Listes de choix
+// Charger les listes de choix
 $sites = $pdo->query('SELECT id, libelle FROM sites WHERE actif = 1 ORDER BY libelle')->fetchAll();
 $types = $pdo->query('SELECT id, libelle FROM types_intervention WHERE actif = 1 ORDER BY libelle')->fetchAll();
-$agents = $pdo->query(
-    "SELECT u.id, CONCAT(u.prenom, ' ', u.nom) AS nom_complet,
-            (SELECT COUNT(*) FROM interventions i
-             WHERE i.agent_designe_id = u.id AND i.archivee = 0 AND i.date_fin IS NULL) AS nb_en_cours
-     FROM utilisateurs u
-     WHERE u.actif = 1 AND u.role = 'agent'
-     ORDER BY u.nom, u.prenom"
-)->fetchAll();
-$demandesDispos = $pdo->query(
-    "SELECT d.id, d.numero, d.objet, d.bureau
-     FROM demandes_intervention d
-     WHERE d.statut NOT IN ('cloturee', 'rejetee')
-       AND NOT EXISTS (SELECT 1 FROM interventions i WHERE i.demande_id = d.id)
-     ORDER BY d.date_demande DESC"
-)->fetchAll();
-
-$demande_id = (int)($_POST['demande_id'] ?? ($_GET['demande_id'] ?? 0));
-$demandeLiee = null;
-if ($demande_id > 0) {
-    $stmtDem = $pdo->prepare(
-        "SELECT d.*, dir.libelle AS direction_libelle
-         FROM demandes_intervention d
-         JOIN directions dir ON dir.id = d.direction_id
-         WHERE d.id = :id"
-    );
-    $stmtDem->execute([':id' => $demande_id]);
-    $demandeLiee = $stmtDem->fetch();
-}
+$agents = $pdo->query("SELECT id, CONCAT(prenom, ' ', nom) AS nom_complet FROM utilisateurs WHERE actif = 1 AND role = 'agent' ORDER BY nom")->fetchAll();
 
 $errors = [];
 $old = [];
@@ -47,8 +19,8 @@ $old = [];
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_verify();
 
+    // Récupérer les champs
     $old = $_POST;
-    $demande_id            = (int)($_POST['demande_id'] ?? 0) ?: null;
     $date_demande          = trim($_POST['date_demande'] ?? '');
     $heure_demande         = trim($_POST['heure_demande'] ?? '') ?: null;
     $bureau                = trim($_POST['bureau'] ?? '');
@@ -59,6 +31,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $heure_debut           = trim($_POST['heure_debut'] ?? '') ?: null;
     $date_fin              = trim($_POST['date_fin'] ?? '') ?: null;
     $heure_fin             = trim($_POST['heure_fin'] ?? '') ?: null;
+    $terminee_cochee       = isset($_POST['intervention_terminee']);
+    if ($terminee_cochee && $date_fin === null) {
+        $date_fin = date('Y-m-d');
+        if ($heure_fin === null) {
+            $heure_fin = date('H:i');
+        }
+    }
     $type_id               = (int)($_POST['type_id'] ?? 0);
     $agent_designe_id      = (int)($_POST['agent_designe_id'] ?? 0);
     $travaux_executes      = trim($_POST['travaux_executes'] ?? '');
@@ -68,36 +47,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $observation           = trim($_POST['observation'] ?? '') ?: null;
 
     // Validations
-    if ($date_demande === '')     $errors[] = 'La date de la demande est obligatoire.';
-    if ($bureau === '')           $errors[] = 'Le bureau est obligatoire.';
-    if ($site_id < 1)             $errors[] = 'Veuillez sélectionner un site.';
-    if ($type_id < 1)             $errors[] = 'Veuillez sélectionner un type d\'intervention.';
-    if ($agent_designe_id < 1) {
-        $errors[] = 'Veuillez désigner un agent.';
-    } else {
-        $stmtCheckAgent = $pdo->prepare("SELECT id FROM utilisateurs WHERE id = :id AND role = 'agent' AND actif = 1");
-        $stmtCheckAgent->execute([':id' => $agent_designe_id]);
-        if (!$stmtCheckAgent->fetchColumn()) {
-            $errors[] = 'L\'agent sélectionné est inactif ou invalide.';
-        }
-    }
-    if ($travaux_executes === '') $errors[] = 'La description / travaux à exécuter est obligatoire.';
+    if ($date_demande === '') $errors[] = 'La date de la demande est obligatoire.';
+    if ($bureau === '')       $errors[] = 'Le bureau est obligatoire.';
+    if ($site_id < 1)        $errors[] = 'Veuillez sélectionner un site.';
+    if ($type_id < 1)        $errors[] = 'Veuillez sélectionner un type d\'intervention.';
+    if ($agent_designe_id < 1) $errors[] = 'Veuillez désigner un agent.';
+    if ($travaux_executes === '') $errors[] = 'Les travaux exécutés sont obligatoires.';
 
+    // Vérification dates cohérentes
     if ($date_debut && $date_fin && $date_fin < $date_debut) {
         $errors[] = 'La date de fin ne peut pas être antérieure à la date de début.';
     }
 
-    // Vérifier qu'une fiche n'existe pas déjà pour cette demande
-    if ($demande_id) {
-        $stmtExists = $pdo->prepare('SELECT id FROM interventions WHERE demande_id = :did');
-        $stmtExists->execute([':did' => $demande_id]);
-        if ($stmtExists->fetchColumn()) {
-            $errors[] = 'Une fiche d\'intervention est déjà associée à cette demande.';
-        }
-    }
-
     if (empty($errors)) {
-        // Générer le numéro unique INT-AAAA-XXXXX
+        // Générer le numéro unique  INT-AAAA-XXXXX
         $annee = date('Y');
         $stmt = $pdo->prepare(
             "SELECT MAX(CAST(SPLIT_PART(numero, '-', 3) AS INTEGER)) AS max_num
@@ -109,36 +72,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $stmt = $pdo->prepare(
             'INSERT INTO interventions
-             (demande_id, numero, date_demande, heure_demande, bureau, site_id, visa_service,
+             (numero, date_demande, heure_demande, bureau, site_id, visa_service,
               reception_chef_bureau, date_debut, heure_debut, date_fin, heure_fin,
               type_id, agent_designe_id, travaux_executes, usager_nom_prenom,
               usager_date_heure, observation, cree_par)
              VALUES
-             (:demande_id, :numero, :date_demande, :heure_demande, :bureau, :site_id, :visa_service,
+             (:numero, :date_demande, :heure_demande, :bureau, :site_id, :visa_service,
               :reception_chef, :date_debut, :heure_debut, :date_fin, :heure_fin,
               :type_id, :agent_designe_id, :travaux, :usager_nom,
               :usager_dh, :observation, :cree_par)'
         );
         $stmt->execute([
-            ':demande_id'       => $demande_id,
-            ':numero'           => $numero,
-            ':date_demande'     => $date_demande,
-            ':heure_demande'    => $heure_demande,
-            ':bureau'           => $bureau,
-            ':site_id'          => $site_id,
-            ':visa_service'     => $visa_service,
-            ':reception_chef'   => $reception_chef_bureau,
-            ':date_debut'       => $date_debut,
-            ':heure_debut'      => $heure_debut,
-            ':date_fin'         => $date_fin,
-            ':heure_fin'        => $heure_fin,
-            ':type_id'          => $type_id,
+            ':numero'        => $numero,
+            ':date_demande'  => $date_demande,
+            ':heure_demande' => $heure_demande,
+            ':bureau'        => $bureau,
+            ':site_id'       => $site_id,
+            ':visa_service'  => $visa_service,
+            ':reception_chef'=> $reception_chef_bureau,
+            ':date_debut'    => $date_debut,
+            ':heure_debut'   => $heure_debut,
+            ':date_fin'      => $date_fin,
+            ':heure_fin'     => $heure_fin,
+            ':type_id'       => $type_id,
             ':agent_designe_id' => $agent_designe_id,
-            ':travaux'          => $travaux_executes,
-            ':usager_nom'       => $usager_nom_prenom,
-            ':usager_dh'        => $usager_date_heure,
-            ':observation'      => $observation,
-            ':cree_par'         => current_user_id(),
+            ':travaux'       => $travaux_executes,
+            ':usager_nom'    => $usager_nom_prenom,
+            ':usager_dh'     => $usager_date_heure,
+            ':observation'   => $observation,
+            ':cree_par'      => current_user_id(),
         ]);
 
         $intervention_id = (int)$pdo->lastInsertId();
@@ -156,66 +118,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        // Mettre à jour la demande liée (conservée côté admin uniquement)
-        if ($demande_id) {
-            $nouveauStatutDem = $date_fin ? 'resolue' : 'affectee';
-            $stmtUpDem = $pdo->prepare(
-                'UPDATE demandes_intervention
-                 SET statut = :st,
-                     agent_assigne_id = :aid,
-                     date_affectation = COALESCE(date_affectation, NOW()),
-                     date_resolution = CASE WHEN :is_fin1 = 1 THEN COALESCE(date_resolution, NOW()) ELSE date_resolution END,
-                     commentaire_resolution = CASE WHEN :is_fin2 = 1 AND commentaire_resolution IS NULL THEN :travaux ELSE commentaire_resolution END
-                 WHERE id = :id'
-            );
-            $stmtUpDem->execute([
-                ':st'      => $nouveauStatutDem,
-                ':aid'     => $agent_designe_id,
-                ':is_fin1' => $date_fin ? 1 : 0,
-                ':is_fin2' => $date_fin ? 1 : 0,
-                ':travaux' => $travaux_executes,
-                ':id'      => $demande_id,
-            ]);
-            log_action('affectation_demande', 'demandes_intervention', $demande_id);
-        }
-
-        // Notifier l'agent désigné de sa nouvelle intervention
-        create_notification(
-            $agent_designe_id,
-            'nouvelle_fiche',
-            $intervention_id,
-            "L'intervention $numero vous a été affectée (Bureau : $bureau)."
-        );
-
         log_action('creation_fiche', 'interventions', $intervention_id);
 
-        flash('success', "Intervention $numero créée et affectée à l'agent.");
-        header('Location: /dcsi/admin/intervention_view.php?id=' . $intervention_id);
+        if (!empty($date_fin)) {
+            $agentNom = trim(($_SESSION['user_prenom'] ?? '') . ' ' . ($_SESSION['user_nom'] ?? '')) ?: 'Un agent';
+            notify_admins(
+                'nouvelle_fiche',
+                $intervention_id,
+                "L'intervention $numero a été enregistrée et terminée par {$agentNom} (Bureau : $bureau)."
+            );
+        }
+
+        flash('success', "Fiche $numero créée avec succès.");
+        header('Location: /dcsi/agent/intervention_view.php?id=' . $intervention_id);
         exit;
-    }
-} else {
-    // Pré-remplissage à partir de la demande liée
-    if ($demandeLiee) {
-        $old['demande_id']        = $demandeLiee['id'];
-        $old['date_demande']      = date('Y-m-d', strtotime($demandeLiee['date_demande']));
-        $old['heure_demande']     = date('H:i', strtotime($demandeLiee['date_demande']));
-        $old['bureau']            = $demandeLiee['bureau'];
-        if ($demandeLiee['site_id']) $old['site_id'] = $demandeLiee['site_id'];
-        if ($demandeLiee['type_id']) $old['type_id'] = $demandeLiee['type_id'];
-        if ($demandeLiee['agent_assigne_id']) $old['agent_designe_id'] = $demandeLiee['agent_assigne_id'];
-        $old['usager_nom_prenom'] = trim($demandeLiee['demandeur_prenom'] . ' ' . $demandeLiee['demandeur_nom']);
-        $old['travaux_executes']  = $demandeLiee['objet'] . "\n" . $demandeLiee['description'];
-        $old['observation']       = "Suite à la demande usager N° " . $demandeLiee['numero'] . " (" . $demandeLiee['direction_libelle'] . ")";
     }
 }
 
-$pageTitle = 'DCSI – Affecter une intervention';
+$pageTitle = 'DCSI – Nouvelle fiche d\'intervention';
 require __DIR__ . '/../includes/header.php';
 ?>
 
 <h1 class="page-title">
-    Créer et affecter une intervention
-    <small>Créez une fiche d'intervention et désignez l'agent chargé de la traiter</small>
+    Nouvelle fiche d'intervention
+    <small>Remplissez les champs ci-dessous pour créer une nouvelle fiche</small>
 </h1>
 
 <?php if (!empty($errors)): ?>
@@ -232,28 +158,10 @@ require __DIR__ . '/../includes/header.php';
 <div class="card">
     <div class="card-header">
         <h2>Fiche d'intervention</h2>
-        <?php if ($demandeLiee): ?>
-            <span class="badge badge-nouvelle">
-                🔗 Issue de la demande <?= h($demandeLiee['numero']) ?>
-            </span>
-        <?php endif; ?>
     </div>
     <div class="card-body">
         <form method="POST" action="">
             <?= csrf_field() ?>
-
-            <!-- Demande d'origine -->
-            <div class="form-group" style="margin-bottom: 1.25rem;">
-                <label for="demande_id">Demande d'intervention d'origine (facultatif)</label>
-                <select id="demande_id" name="demande_id" class="form-control">
-                    <option value="">-- Aucune demande liée (intervention directe) --</option>
-                    <?php foreach ($demandesDispos as $dd): ?>
-                        <option value="<?= $dd['id'] ?>" <?= (int)($old['demande_id'] ?? $demande_id) === (int)$dd['id'] ? 'selected' : '' ?>>
-                            <?= h($dd['numero']) ?> – <?= h($dd['objet']) ?> (Bureau: <?= h($dd['bureau']) ?>)
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
 
             <!-- Ligne 1 : Date, Heure, Bureau, Site -->
             <div class="form-row">
@@ -323,6 +231,14 @@ require __DIR__ . '/../includes/header.php';
                 </div>
             </div>
 
+            <div class="form-group" style="background:#E3F3EA; border:1px solid #A8D8BF; border-radius:6px; padding:.75rem 1rem;">
+                <label class="form-check" style="margin-bottom:0;">
+                    <input type="checkbox" name="intervention_terminee" value="1"
+                        <?= !empty($old['intervention_terminee']) || !empty($old['date_fin']) ? 'checked' : '' ?>>
+                    <span>Intervention terminée (renseigne automatiquement la date/heure de fin si vide et informe l'administrateur)</span>
+                </label>
+            </div>
+
             <!-- Ligne 4 : Type, Agent désigné -->
             <div class="form-row">
                 <div class="form-group">
@@ -342,16 +258,16 @@ require __DIR__ . '/../includes/header.php';
                         <option value="">— Sélectionner —</option>
                         <?php foreach ($agents as $a): ?>
                             <option value="<?= $a['id'] ?>" <?= (($old['agent_designe_id'] ?? '') == $a['id']) ? 'selected' : '' ?>>
-                                <?= h($a['nom_complet']) ?> (<?= (int)$a['nb_en_cours'] ?> en cours)
+                                <?= h($a['nom_complet']) ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
                 </div>
             </div>
 
-            <!-- Travaux à exécuter / exécutés -->
+            <!-- Travaux exécutés -->
             <div class="form-group">
-                <label for="travaux_executes">Description du besoin / Travaux à exécuter <span class="required">*</span></label>
+                <label for="travaux_executes">Travaux exécutés <span class="required">*</span></label>
                 <textarea id="travaux_executes" name="travaux_executes" class="form-control" rows="4" required><?= h($old['travaux_executes'] ?? '') ?></textarea>
             </div>
 
@@ -390,8 +306,8 @@ require __DIR__ . '/../includes/header.php';
             </div>
 
             <div class="form-actions">
-                <button type="submit" class="btn btn-success">Créer et affecter l'intervention</button>
-                <a href="<?= $demande_id ? '/dcsi/admin/demande_view.php?id=' . (int)$demande_id : '/dcsi/admin/interventions.php' ?>" class="btn btn-outline">Annuler</a>
+                <button type="submit" class="btn btn-success">Enregistrer la fiche</button>
+                <a href="/dcsi/agent/index.php" class="btn btn-outline">Annuler</a>
             </div>
         </form>
     </div>
