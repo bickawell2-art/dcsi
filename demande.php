@@ -61,7 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action_demande'])) {
              VALUES
              (:numero, :nom, :prenom, :email, :tel,
               :dir_id, :bureau, :site_id, :type_id, :prio, :objet, :description,
-              "nouvelle", NOW())'
+              \'nouvelle\', NOW())'
         );
         $stmtIns->execute([
             ':numero'      => $numero,
