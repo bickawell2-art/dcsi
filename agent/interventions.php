@@ -50,7 +50,7 @@ $stmt = $pdo->prepare(
             s.libelle AS site, t.libelle AS type_interv,
             i.date_fin
      FROM interventions i
-     JOIN sites s ON s.id = i.site_id
+     LEFT JOIN sites s ON s.id = i.site_id
      JOIN types_intervention t ON t.id = i.type_id
      WHERE $where
      ORDER BY i.date_creation DESC
