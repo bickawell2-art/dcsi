@@ -64,11 +64,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action_affecter'])) {
                 log_action('affectation_demande', 'demandes_intervention', $id);
                 flash('success', "L'intervention {$existingInterv['numero']} a été réaffectée à {$agent['prenom']} {$agent['nom']}.");
             } else {
-                $site_id = (int)($_POST['site_id'] ?? ($dem['site_id'] ?? 0));
+                $site_id = (int)($dem['site_id'] ?? 0) ?: null;
                 $type_id = (int)($_POST['type_id'] ?? ($dem['type_id'] ?? 0));
 
-                if ($site_id < 1 || $type_id < 1) {
-                    flash('danger', 'Veuillez sélectionner le site et le type d\'intervention pour créer et affecter la fiche à l\'agent.');
+                if ($type_id < 1) {
+                    flash('danger', 'Veuillez sélectionner le type d\'intervention pour créer et affecter la fiche à l\'agent.');
                     header('Location: /dcsi/admin/demande_view.php?id=' . $id);
                     exit;
                 }
@@ -396,18 +396,6 @@ require __DIR__ . '/../includes/header.php';
                     </div>
 
                     <?php if (!$demande['intervention_id']): ?>
-                        <div class="form-group">
-                            <label for="affect_site_id">Site d'intervention <span class="required">*</span></label>
-                            <select name="site_id" id="affect_site_id" class="form-control" required>
-                                <option value="">-- Sélectionner un site --</option>
-                                <?php foreach ($sites as $s): ?>
-                                    <option value="<?= $s['id'] ?>" <?= (int)$demande['site_id'] === (int)$s['id'] ? 'selected' : '' ?>>
-                                        <?= h($s['libelle']) ?>
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
-                        </div>
-
                         <div class="form-group">
                             <label for="affect_type_id">Type d'intervention <span class="required">*</span></label>
                             <select name="type_id" id="affect_type_id" class="form-control" required>

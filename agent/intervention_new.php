@@ -24,7 +24,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $date_demande          = trim($_POST['date_demande'] ?? '');
     $heure_demande         = trim($_POST['heure_demande'] ?? '') ?: null;
     $bureau                = trim($_POST['bureau'] ?? '');
-    $site_id               = (int)($_POST['site_id'] ?? 0);
     $visa_service          = trim($_POST['visa_service'] ?? '') ?: null;
     $reception_chef_bureau = trim($_POST['reception_chef_bureau'] ?? '') ?: null;
     $date_debut            = trim($_POST['date_debut'] ?? '') ?: null;
@@ -49,7 +48,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Validations
     if ($date_demande === '') $errors[] = 'La date de la demande est obligatoire.';
     if ($bureau === '')       $errors[] = 'Le bureau est obligatoire.';
-    if ($site_id < 1)        $errors[] = 'Veuillez sélectionner un site.';
     if ($type_id < 1)        $errors[] = 'Veuillez sélectionner un type d\'intervention.';
     if ($agent_designe_id < 1) $errors[] = 'Veuillez désigner un agent.';
     if ($travaux_executes === '') $errors[] = 'Les travaux exécutés sont obligatoires.';
@@ -63,7 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Générer le numéro unique  INT-AAAA-XXXXX
         $annee = date('Y');
         $stmt = $pdo->prepare(
-            "SELECT MAX(CAST(SUBSTRING_INDEX(numero, '-', -1) AS UNSIGNED)) AS max_num
+            "SELECT MAX(CAST(SPLIT_PART(numero, '-', 3) AS INTEGER)) AS max_num
              FROM interventions WHERE numero LIKE :prefix"
         );
         $stmt->execute([':prefix' => "INT-$annee-%"]);
@@ -87,7 +85,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ':date_demande'  => $date_demande,
             ':heure_demande' => $heure_demande,
             ':bureau'        => $bureau,
-            ':site_id'       => $site_id,
+            ':site_id'       => null,
             ':visa_service'  => $visa_service,
             ':reception_chef'=> $reception_chef_bureau,
             ':date_debut'    => $date_debut,
@@ -179,17 +177,6 @@ require __DIR__ . '/../includes/header.php';
                     <label for="bureau">Bureau <span class="required">*</span></label>
                     <input type="text" id="bureau" name="bureau" class="form-control"
                            value="<?= h($old['bureau'] ?? '') ?>" required>
-                </div>
-                <div class="form-group">
-                    <label for="site_id">Site <span class="required">*</span></label>
-                    <select id="site_id" name="site_id" class="form-control" required>
-                        <option value="">— Sélectionner —</option>
-                        <?php foreach ($sites as $s): ?>
-                            <option value="<?= $s['id'] ?>" <?= (($old['site_id'] ?? '') == $s['id']) ? 'selected' : '' ?>>
-                                <?= h($s['libelle']) ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
                 </div>
             </div>
 
