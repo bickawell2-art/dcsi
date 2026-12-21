@@ -87,6 +87,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action_affecter'])) {
                 $travauxInit = trim($dem['objet'] . "\n" . $dem['description']);
                 $observationInit = "Suite à la demande usager N° {$dem['numero']} ({$dem['direction_libelle']})";
 
+                try {
+                    $pdo->exec('ALTER TABLE interventions ALTER COLUMN site_id DROP NOT NULL');
+                } catch (Throwable $e) {
+                    // Déjà nullable
+                }
+
                 $stmtIns = $pdo->prepare(
                     'INSERT INTO interventions
                      (demande_id, numero, date_demande, heure_demande, bureau, site_id,

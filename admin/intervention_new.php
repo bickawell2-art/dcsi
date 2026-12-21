@@ -96,6 +96,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (empty($errors)) {
         // Générer le numéro unique INT-AAAA-XXXXX
         $annee = date('Y');
+        try {
+            $pdo->exec('ALTER TABLE interventions ALTER COLUMN site_id DROP NOT NULL');
+        } catch (Throwable $e) {
+            // Déjà nullable
+        }
+
         $stmt = $pdo->prepare(
             "SELECT MAX(CAST(SPLIT_PART(numero, '-', 3) AS INTEGER)) AS max_num
              FROM interventions WHERE numero LIKE :prefix"
@@ -103,6 +109,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt->execute([':prefix' => "INT-$annee-%"]);
         $max = $stmt->fetchColumn();
         $numero = 'INT-' . $annee . '-' . str_pad(($max ?: 0) + 1, 5, '0', STR_PAD_LEFT);
+
+        try {
+            $pdo->exec('ALTER TABLE interventions ALTER COLUMN site_id DROP NOT NULL');
+        } catch (Throwable $e) {
+            // Déjà nullable
+        }
 
         $stmt = $pdo->prepare(
             'INSERT INTO interventions
