@@ -36,7 +36,7 @@ $stmtEnCours = $pdo->prepare(
     'SELECT i.id, i.numero, i.date_demande, i.bureau, s.libelle AS site, t.libelle AS type_interv,
             CONCAT(c.prenom, \' \', c.nom) AS createur_nom
      FROM interventions i
-     JOIN sites s ON s.id = i.site_id
+     LEFT JOIN sites s ON s.id = i.site_id
      JOIN types_intervention t ON t.id = i.type_id
      JOIN utilisateurs c ON c.id = i.cree_par
      WHERE (i.agent_designe_id = :uid1 OR i.cree_par = :uid2) AND i.archivee = 0 AND i.date_fin IS NULL
@@ -51,7 +51,7 @@ $stmt = $pdo->prepare(
     'SELECT i.id, i.numero, i.date_demande, i.bureau, s.libelle AS site, t.libelle AS type_interv,
             i.date_fin
      FROM interventions i
-     JOIN sites s ON s.id = i.site_id
+     LEFT JOIN sites s ON s.id = i.site_id
      JOIN types_intervention t ON t.id = i.type_id
      WHERE (i.agent_designe_id = :uid1 OR i.cree_par = :uid2) AND i.archivee = 0
      ORDER BY i.date_creation DESC
