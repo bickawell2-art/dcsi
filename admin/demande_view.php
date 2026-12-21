@@ -49,7 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action_affecter'])) {
                     'UPDATE demandes_intervention
                      SET agent_assigne_id = :aid,
                          statut = :statut,
-                         date_affectation = IF(date_affectation IS NULL, NOW(), date_affectation)
+                         date_affectation = COALESCE(date_affectation, NOW())
                      WHERE id = :id'
                 );
                 $stmtUp->execute([':aid' => $agent_id, ':statut' => $nouveauStatut, ':id' => $id]);
@@ -124,7 +124,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action_affecter'])) {
                     'UPDATE demandes_intervention
                      SET agent_assigne_id = :aid,
                          statut = :statut,
-                         date_affectation = IF(date_affectation IS NULL, NOW(), date_affectation)
+                         date_affectation = COALESCE(date_affectation, NOW())
                      WHERE id = :id'
                 );
                 $stmtUp->execute([':aid' => $agent_id, ':statut' => $nouveauStatut, ':id' => $id]);
