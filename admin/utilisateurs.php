@@ -54,6 +54,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             log_action($actif ? 'activation_utilisateur' : 'desactivation_utilisateur', 'utilisateurs', $uid);
             flash('success', 'Compte mis à jour.');
         }
+    } elseif ($action === 'reset_password') {
+        $uid     = (int)($_POST['user_id'] ?? 0);
+        $newPass = $_POST['nouveau_mot_de_passe'] ?? '';
+        if ($uid > 0 && strlen($newPass) >= 6) {
+            $hash = password_hash($newPass, PASSWORD_DEFAULT);
+            $pdo->prepare('UPDATE utilisateurs SET mot_de_passe_hash = :hash WHERE id = :id')
+                ->execute([':hash' => $hash, ':id' => $uid]);
+            log_action('reinitialisation_mdp', 'utilisateurs', $uid);
+            flash('success', 'Mot de passe réinitialisé avec succès.');
+        } else {
+            flash('danger', 'Le nouveau mot de passe doit contenir au moins 6 caractères.');
+        }
     }
 
     header('Location: /dcsi/admin/utilisateurs.php');
@@ -164,6 +176,17 @@ require __DIR__ . '/../includes/header.php';
                                     <button type="submit" class="btn btn-sm <?= $u['actif'] ? 'btn-danger' : 'btn-success' ?>"
                                             onclick="return confirm('<?= $u['actif'] ? 'Désactiver' : 'Réactiver' ?> ce compte ?')">
                                         <?= $u['actif'] ? 'Désactiver' : 'Activer' ?>
+                                    </button>
+                                </form>
+                                <form method="POST" action="" style="display:inline-flex; gap:.3rem; align-items:center; margin-left:.3rem;">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="action" value="reset_password">
+                                    <input type="hidden" name="user_id" value="<?= $u['id'] ?>">
+                                    <input type="password" name="nouveau_mot_de_passe" placeholder="Nouveau MDP (6+)" minlength="6" required
+                                           class="form-control" style="width:135px; padding:.25rem .45rem; font-size:.8rem;" autocomplete="new-password">
+                                    <button type="submit" class="btn btn-sm btn-primary"
+                                            onclick="return confirm('Réinitialiser le mot de passe de <?= h(addslashes($u['prenom'] . ' ' . $u['nom'])) ?> ?')">
+                                        🔑 Réinitialiser
                                     </button>
                                 </form>
                             <?php endif; ?>
