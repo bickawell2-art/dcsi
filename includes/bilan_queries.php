@@ -280,7 +280,7 @@ function bilan_fetch_data(PDO $pdo, array $filters): array
                    d.priorite AS demande_priorite,
                    dir.libelle AS direction_libelle
             FROM interventions i
-            JOIN sites s ON s.id = i.site_id
+            LEFT JOIN sites s ON s.id = i.site_id
             JOIN types_intervention t ON t.id = i.type_id
             JOIN utilisateurs a ON a.id = i.agent_designe_id
             LEFT JOIN demandes_intervention d ON d.id = i.demande_id
