@@ -23,7 +23,7 @@ $stmt = $pdo->prepare(
             CONCAT(c.prenom, \' \', c.nom) AS createur_nom,
             d.numero AS demande_numero, d.objet AS demande_objet
      FROM interventions i
-     JOIN sites s ON s.id = i.site_id
+     LEFT JOIN sites s ON s.id = i.site_id
      JOIN types_intervention t ON t.id = i.type_id
      JOIN utilisateurs a ON a.id = i.agent_designe_id
      JOIN utilisateurs c ON c.id = i.cree_par

@@ -55,7 +55,7 @@ $stmt = $pdo->prepare(
             CONCAT(a.prenom, ' ', a.nom) AS agent_nom,
             i.date_fin
      FROM interventions i
-     JOIN sites s ON s.id = i.site_id
+     LEFT JOIN sites s ON s.id = i.site_id
      JOIN types_intervention t ON t.id = i.type_id
      JOIN utilisateurs a ON a.id = i.agent_designe_id
      WHERE $where
